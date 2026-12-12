@@ -9,8 +9,8 @@ object SearchApi {
         limit: Int,
         keyword: String,
         type: SearchType
-    ): Result<SearchResultWrapper> {
-        val rawResult = apiGet<SearchRawResponse>(
+    ): Result<SearchResultWrapper> =
+        apiGet<SearchRawResponse>(
             "/cloudsearch",
             mapOf(
                 "keywords" to keyword,
@@ -18,10 +18,9 @@ object SearchApi {
                 "limit" to limit,
                 "offset" to offset
             )
-        ).getOrThrow()
-
-        return Result.success(rawResult.toSearchResultWrapper(offset, limit))
-    }
+        ).map { rawResult ->
+            rawResult.toSearchResultWrapper(offset, limit)
+        }
 
     suspend fun searchSuggestKeyword(keyword: String): Result<SearchSuggestKeywordResponse> {
         val raw = apiGet<SearchSuggestRawResponse>(

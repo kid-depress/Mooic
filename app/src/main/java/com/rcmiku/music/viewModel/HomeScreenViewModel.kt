@@ -3,8 +3,10 @@ package com.rcmiku.music.viewModel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rcmiku.music.constants.offlineModeKey
 import com.rcmiku.music.utils.FavoriteSongIdsUtil
 import com.rcmiku.music.utils.dataStore
+import com.rcmiku.music.utils.get
 import com.rcmiku.ncmapi.api.account.AccountApi
 import com.rcmiku.ncmapi.api.recommend.RecommendApi
 import com.rcmiku.ncmapi.model.DailySongsResponse
@@ -91,9 +93,11 @@ class HomeScreenViewModel @Inject constructor(@ApplicationContext private val co
     init {
         viewModelScope.launch {
             loadCachedData()
-            fetchRecommendSongs()
-            fetchRecommendPlaylist()
-            fetchFavoriteSongIds()
+            if (!context.dataStore.get(offlineModeKey, false)) {
+                fetchRecommendSongs()
+                fetchRecommendPlaylist()
+                fetchFavoriteSongIds()
+            }
         }
     }
 
