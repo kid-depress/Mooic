@@ -37,6 +37,7 @@ object SongListUtil {
 
     fun saveSongList(songList: List<Song>) {
         this.songList = songList
+        CachedSongStore.recordSongs(songList)
         val songListJson = json.encodeToString<List<Song>>(songList)
         File(file, SONG_LIST).writeText(songListJson)
     }
@@ -45,6 +46,7 @@ object SongListUtil {
         val songListJson = File(file, SONG_LIST)
         return if (songListJson.exists()) {
             songList = json.decodeFromString<List<Song>>(songListJson.readText())
+            CachedSongStore.recordSongs(songList)
             return songList
         } else {
             null

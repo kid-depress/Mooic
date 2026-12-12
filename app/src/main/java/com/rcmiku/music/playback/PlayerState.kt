@@ -21,6 +21,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import com.rcmiku.music.constants.autoSkipNextOnErrorKey
+import com.rcmiku.music.constants.offlineModeKey
 import com.rcmiku.music.utils.dataStore
 import com.rcmiku.music.utils.get
 
@@ -335,6 +336,23 @@ internal class PlayerStateImpl(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val isOffline = context.dataStore.get(offlineModeKey, false)
+            if (isOffline) {
+                val count = player.mediaItemCount
+                if (count <= 1) return
+                val current = player.currentMediaItemIndex
+                for (offset in 1 until count) {
+                    val candidate = (current + offset) % count
+                    val songId = player.getMediaItemAt(candidate).mediaId.toLongOrNull() ?: continue
+                    if (AudioCache.isSongFullyCached(context, songId)) {
+                        player.seekToDefaultPosition(candidate)
+                        player.prepare()
+                        player.playWhenReady = true
+                        return
+                    }
+                }
+                return
+            }
             if (context.dataStore.get(autoSkipNextOnErrorKey, false) &&
                 player.hasNextMediaItem()
             ) {

@@ -42,10 +42,12 @@ import com.rcmiku.music.MainActivity
 import com.rcmiku.music.R
 import com.rcmiku.music.constants.MediaSessionConstants
 import com.rcmiku.music.constants.audioQualityKey
+import com.rcmiku.music.constants.offlineModeKey
 import com.rcmiku.music.constants.use40DpIconKey
 import com.rcmiku.music.constants.userIdKye
 import com.rcmiku.music.data.favoriteSongIdsDatastore
 import com.rcmiku.music.extensions.updateMediaItemUri
+import com.rcmiku.music.utils.CachedSongStore
 import com.rcmiku.music.utils.FavoriteSongIdsUtil
 import com.rcmiku.music.utils.dataStore
 import com.rcmiku.music.utils.enumPreference
@@ -68,7 +70,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import com.rcmiku.ncmapi.model.Song
 import com.rcmiku.ncmapi.utils.CookieProvider
+import com.rcmiku.ncmapi.utils.json
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
@@ -78,6 +82,7 @@ class PlaybackService : MediaSessionService() {
     private val use40DpIcon by preference(this, use40DpIconKey, false)
     private val userId by preference(this, userIdKye, 0L)
     private val audioQuality by enumPreference(this, audioQualityKey, SongLevel.STANDARD)
+    private val offlineMode by preference(this, offlineModeKey, false)
     private var scrobbleJob: Job? = null
     private var scrobbleState: ScrobbleState? = null
 
@@ -148,6 +153,13 @@ class PlaybackService : MediaSessionService() {
                     DefaultHttpDataSource.Factory()
                         .setAllowCrossProtocolRedirects(true)
                 ) { dataSpec ->
+                    if (offlineMode) {
+                        throw PlaybackException(
+                            "Offline mode enabled and song is not cached",
+                            null,
+                            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                        )
+                    }
                     runBlocking {
                         dataSpec.withUri(
                             updateMediaItemUri(
@@ -167,7 +179,18 @@ class PlaybackService : MediaSessionService() {
                     .setCache(AudioCache.get(this@PlaybackService))
                     .setUpstreamDataSourceFactory(resolvingDataSourceFactory)
                     .setCacheKeyFactory { dataSpec ->
-                        "${dataSpec.key ?: dataSpec.uri}#${audioQuality.value}#unblock-v2"
+                        val defaultKey = "${dataSpec.key ?: dataSpec.uri}#${audioQuality.value}#unblock-v2"
+                        val cache = AudioCache.get(this@PlaybackService)
+                        if (AudioCache.isKeyFullyCached(cache, defaultKey)) {
+                            defaultKey
+                        } else {
+                            val songId = AudioCache.extractSongId(dataSpec.uri.toString())
+                            if (offlineMode && songId != null) {
+                                AudioCache.findCachedKeyInCache(cache, songId, audioQuality) ?: defaultKey
+                            } else {
+                                defaultKey
+                            }
+                        }
                     }
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                 setMediaSourceFactory(DefaultMediaSourceFactory(cacheDataSourceFactory))
@@ -270,6 +293,13 @@ class PlaybackService : MediaSessionService() {
                     "media transition mediaId=${mediaItem?.mediaId} reason=$reason " +
                         "state=${player.playbackState} isPlaying=${player.isPlaying}"
                 )
+                mediaItem?.mediaMetadata?.extras?.getString("song")?.let { songJson ->
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { json.decodeFromString<Song>(songJson) }
+                            .getOrNull()
+                            ?.let { CachedSongStore.recordSong(it) }
+                    }
+                }
                 resetScrobble(player)
                 if (player.isPlaying) startScrobbleTicker(player)
             }
@@ -287,6 +317,9 @@ class PlaybackService : MediaSessionService() {
                     "playback state mediaId=${player.currentMediaItem?.mediaId} " +
                         "state=$playbackState isPlaying=${player.isPlaying}"
                 )
+                if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
+                    AudioCache.notifyCacheChanged()
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     stopScrobbleTicker()
                 }
@@ -305,7 +338,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun startScrobbleTicker(player: Player) {
         val mediaItem = player.currentMediaItem ?: return
-        if (!CookieProvider.isLoggedIn()) return
+        if (offlineMode || !CookieProvider.isLoggedIn()) return
         if (mediaItem.mediaId.toLongOrNull() == null) return
 
         val currentState = scrobbleState
@@ -391,7 +424,7 @@ class PlaybackService : MediaSessionService() {
         playedSeconds: Int,
         totalSeconds: Int?
     ) {
-        if (!CookieProvider.isLoggedIn()) return
+        if (offlineMode || !CookieProvider.isLoggedIn()) return
 
         val metadata = mediaItem.mediaMetadata
         val extras = metadata.extras

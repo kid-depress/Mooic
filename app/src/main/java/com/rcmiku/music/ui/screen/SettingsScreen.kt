@@ -56,6 +56,7 @@ import com.rcmiku.music.constants.audioQualityKey
 import com.rcmiku.music.constants.autoSkipNextOnErrorKey
 import com.rcmiku.music.constants.dynamicThemeColorKey
 import com.rcmiku.music.constants.ncmCookieKey
+import com.rcmiku.music.constants.offlineModeKey
 import com.rcmiku.music.constants.themeSeedColorKey
 import com.rcmiku.music.constants.unblockBaseUrlKey
 import com.rcmiku.music.constants.use40DpIconKey
@@ -100,6 +101,7 @@ fun SettingsScreen(navController: NavHostController) {
     var useDynamicThemeColor by rememberPreference(dynamicThemeColorKey, false)
     var themeSeed by rememberEnumPreference(themeSeedColorKey, defaultValue = AppThemeSeed.PURPLE)
     var autoSkipNextOnError by rememberPreference(autoSkipNextOnErrorKey, false)
+    var offlineMode by rememberPreference(offlineModeKey, false)
     var ncmCookie by rememberPreference(ncmCookieKey, "")
     var unblockBaseUrl by rememberPreference(unblockBaseUrlKey, "https://unm-server.focalors.ltd")
     var audioCacheMaxSize by rememberPreference(
@@ -187,6 +189,19 @@ fun SettingsScreen(navController: NavHostController) {
                 showCacheDialog = true
                 coroutineScope.launch { refreshCacheSpace() }
             },
+        ),
+        SettingItemData(
+            title = stringResource(R.string.offline_mode),
+            subtitle = stringResource(R.string.offline_mode_subtitle),
+            imageVector = AudioLines,
+            trailingContent = {
+                Switch(
+                    checked = offlineMode,
+                    onCheckedChange = { offlineMode = it }
+                )
+                Spacer(Modifier.width(12.dp))
+            },
+            onClick = { offlineMode = !offlineMode }
         ),
         SettingItemData(
             title = stringResource(R.string.auto_skip),
