@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,8 +25,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +61,7 @@ import com.rcmiku.music.constants.dynamicThemeColorKey
 import com.rcmiku.music.constants.ncmCookieKey
 import com.rcmiku.music.constants.offlineModeKey
 import com.rcmiku.music.constants.themeSeedColorKey
+import com.rcmiku.music.constants.uiScaleKey
 import com.rcmiku.music.constants.unblockBaseUrlKey
 import com.rcmiku.music.constants.use40DpIconKey
 import com.rcmiku.music.ui.components.Dialog
@@ -100,6 +104,7 @@ fun SettingsScreen(navController: NavHostController) {
     var audioQuality by rememberEnumPreference(audioQualityKey, defaultValue = SongLevel.STANDARD)
     var useDynamicThemeColor by rememberPreference(dynamicThemeColorKey, false)
     var themeSeed by rememberEnumPreference(themeSeedColorKey, defaultValue = AppThemeSeed.PURPLE)
+    var uiScale by rememberPreference(uiScaleKey, 1.0f)
     var autoSkipNextOnError by rememberPreference(autoSkipNextOnErrorKey, false)
     var offlineMode by rememberPreference(offlineModeKey, false)
     var ncmCookie by rememberPreference(ncmCookieKey, "")
@@ -112,6 +117,7 @@ fun SettingsScreen(navController: NavHostController) {
 
     var showQualityDialog by remember { mutableStateOf(false) }
     var showThemeSeedDialog by remember { mutableStateOf(false) }
+    var showUiScaleDialog by remember { mutableStateOf(false) }
     var showUnblockUrlDialog by remember { mutableStateOf(false) }
     var showCacheDialog by remember { mutableStateOf(false) }
     var logout by rememberSaveable { mutableStateOf(false) }
@@ -140,6 +146,12 @@ fun SettingsScreen(navController: NavHostController) {
             subtitle = appearanceSubtitle,
             imageVector = GraphicEq,
             onClick = { showThemeSeedDialog = true }
+        ),
+        SettingItemData(
+            title = stringResource(R.string.ui_scale),
+            subtitle = stringResource(R.string.ui_scale_summary, uiScale),
+            imageVector = GraphicEq,
+            onClick = { showUiScaleDialog = true }
         ),
         SettingItemData(
             title = stringResource(if (ncmCookie.isNotEmpty()) R.string.logout else R.string.login),
@@ -393,6 +405,44 @@ fun SettingsScreen(navController: NavHostController) {
             defaultUrl = "https://unm-server.focalors.ltd",
             onDismiss = { showUnblockUrlDialog = false },
             onConfirm = { unblockBaseUrl = it }
+        )
+    }
+
+    if (showUiScaleDialog) {
+        var tempScale by remember(uiScale) { mutableStateOf(uiScale) }
+        AlertDialog(
+            onDismissRequest = { showUiScaleDialog = false },
+            title = { Text(stringResource(R.string.ui_scale)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.ui_scale_summary, tempScale),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = tempScale,
+                        onValueChange = { tempScale = (Math.round(it * 20f) / 20f) },
+                        valueRange = 0.75f..1.5f,
+                        steps = 14
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    uiScale = 1.0f
+                    showUiScaleDialog = false
+                }) {
+                    Text(stringResource(R.string.reset_default))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    uiScale = tempScale
+                    showUiScaleDialog = false
+                }) {
+                    Text(stringResource(R.string.confirm))
+                }
+            }
         )
     }
 }

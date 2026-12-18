@@ -105,4 +105,6 @@
     <string name="no_cached_songs">暂无已缓存歌曲</string>
     <string name="no_cached_songs_hint">在线播放过的完整歌曲会自动保存在本地缓存中</string>
     <string name="play_all">播放全部</string>
+    <string name="ui_scale">界面缩放 (DPI)</string>
+    <string name="ui_scale_summary">当前缩放：%.2fx</string>
 </resources>

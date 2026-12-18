@@ -1,5 +1,6 @@
 package com.rcmiku.music.ui.components
 
+import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.EaseInOutBack
 import androidx.compose.animation.core.EaseInOutCubic
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -67,11 +69,19 @@ import coil3.compose.AsyncImage
 import com.rcmiku.music.LocalPlayerController
 import com.rcmiku.music.LocalPlayerState
 import com.rcmiku.music.constants.MediaItemHeight
+import com.rcmiku.music.constants.MediaSessionConstants
+import com.rcmiku.music.data.favoriteSongIdsDatastore
+import com.rcmiku.music.ui.icons.Favorite
+import com.rcmiku.music.ui.icons.FavoriteFill
 import com.rcmiku.music.ui.icons.PauseFill
+import com.rcmiku.music.ui.icons.Repeat
+import com.rcmiku.music.ui.icons.RepeatOne
+import com.rcmiku.music.ui.icons.Shuffle
 import com.rcmiku.music.ui.icons.SkipNextFill
 import com.rcmiku.music.ui.icons.SkipPreviousFill
 import com.rcmiku.music.utils.parseLrc
 import com.rcmiku.music.viewModel.LyricViewModel
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -86,7 +96,14 @@ fun Lyric(
     val mediaController = LocalPlayerController.current.controller
     val playerState = LocalPlayerState.current
     val isPlaying = playerState?.isPlaying == true
+    val repeatMode = playerState?.repeatMode ?: 0
+    val shuffleMode = playerState?.shuffleModeEnabled == true
     val currentMediaId = playerState?.currentMediaItem?.mediaId
+    val context = LocalContext.current.applicationContext
+    val favoriteSongIds by context.favoriteSongIdsDatastore.data
+        .map { it.songIdsList }
+        .collectAsState(emptyList())
+    val isLiked = favoriteSongIds.contains(currentMediaId?.toLongOrNull())
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val lyric by lyricViewModel.lyric.collectAsState()
@@ -267,9 +284,24 @@ fun Lyric(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                mediaController?.sendCustomCommand(
+                                    MediaSessionConstants.CommandToggleLike,
+                                    Bundle.EMPTY
+                                )
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isLiked) FavoriteFill else Favorite,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         FilledTonalIconButton(
                             onClick = { mediaController?.seekToPrevious() },
                             modifier = Modifier.size(44.dp)
@@ -299,6 +331,42 @@ fun Lyric(
                                 imageVector = SkipNextFill,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        FilledTonalIconButton(
+                            onClick = {
+                                val controller = mediaController ?: return@FilledTonalIconButton
+                                when {
+                                    shuffleMode -> {
+                                        controller.sendCustomCommand(
+                                            MediaSessionConstants.CommandToggleShuffle,
+                                            Bundle.EMPTY
+                                        )
+                                        controller.repeatMode = 0
+                                    }
+                                    repeatMode == 0 -> controller.repeatMode = 2
+                                    repeatMode == 2 -> controller.repeatMode = 1
+                                    else -> {
+                                        controller.repeatMode = 2
+                                        controller.sendCustomCommand(
+                                            MediaSessionConstants.CommandToggleShuffle,
+                                            Bundle.EMPTY
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            val orderIcon = when {
+                                shuffleMode -> Shuffle
+                                repeatMode == 1 -> RepeatOne
+                                else -> Repeat
+                            }
+                            Icon(
+                                imageVector = orderIcon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.alpha(if (!shuffleMode && repeatMode == 0) 0.4f else 1f)
                             )
                         }
                     }
