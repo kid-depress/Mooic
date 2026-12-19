@@ -86,7 +86,10 @@ import com.rcmiku.ncmapi.model.Artist
 import com.rcmiku.ncmapi.model.Song
 import com.rcmiku.ncmapi.model.SongAlbum
 import com.rcmiku.ncmapi.utils.json
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,16 +125,26 @@ fun Player(
     }
     val context = LocalContext.current.applicationContext
     val mediaId = playerState?.currentMediaItem?.mediaId
-    val songIds by context.favoriteSongIdsDatastore.data.map { it.songIdsList }
-        .collectAsState(emptyList())
+    val favoriteIdsFlow = remember(context) {
+        context.favoriteSongIdsDatastore.data
+            .map { it.songIdsList.toHashSet() }
+            .distinctUntilChanged()
+    }
+    val songIds by favoriteIdsFlow.collectAsState(emptySet())
+    val isLiked = mediaId?.toLongOrNull()?.let { it in songIds } == true
     var currentSong by remember { mutableStateOf<Song?>(null) }
     var openBottomSheet by rememberSaveable { mutableStateOf(false) }
     var openPlayerBottomSheet by rememberSaveable { mutableStateOf(false) }
     val shuffleMode = playerState?.shuffleModeEnabled == true
 
     LaunchedEffect(mediaId) {
-        playerState?.currentMediaItem?.mediaMetadata?.extras?.getString("song")?.let {
-            currentSong = json.decodeFromString<Song>(it)
+        val songJson = playerState?.currentMediaItem?.mediaMetadata?.extras?.getString("song")
+        currentSong = if (songJson != null) {
+            withContext(Dispatchers.Default) {
+                runCatching { json.decodeFromString<Song>(songJson) }.getOrNull()
+            }
+        } else {
+            null
         }
     }
 
@@ -171,7 +184,7 @@ fun Player(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
-                                        .basicMarquee()
+                                        .basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                                         .clickable { openBottomSheet = true }
                                 )
                             }
@@ -182,7 +195,7 @@ fun Player(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier
-                                        .basicMarquee()
+                                        .basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                                         .clickable { openBottomSheet = true }
                                 )
                             }
@@ -196,7 +209,7 @@ fun Player(
                             }
                         ) {
                             Icon(
-                                if (songIds.contains(mediaId?.toLong())) FavoriteFill else Favorite,
+                                if (isLiked) FavoriteFill else Favorite,
                                 contentDescription = null
                             )
                         }
@@ -209,9 +222,11 @@ fun Player(
                         Spacer(Modifier.height(24.dp))
 
                     val interactionSource = remember { MutableInteractionSource() }
+                    val safeDuration = if (duration == C.TIME_UNSET || duration <= 0L) 0f else duration.toFloat()
+                    val safeValue = (sliderPosition ?: position).toFloat().coerceIn(0f, safeDuration)
                     Slider(
-                        value = (sliderPosition ?: position).toFloat(),
-                        valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
+                        value = safeValue,
+                        valueRange = 0f..maxOf(safeDuration, 1f),
                         onValueChange = { sliderPosition = it.toLong() },
                         onValueChangeFinished = {
                             sliderPosition?.let {

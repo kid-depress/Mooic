@@ -81,6 +81,7 @@ import com.rcmiku.music.ui.icons.SkipNextFill
 import com.rcmiku.music.ui.icons.SkipPreviousFill
 import com.rcmiku.music.utils.parseLrc
 import com.rcmiku.music.viewModel.LyricViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -100,10 +101,13 @@ fun Lyric(
     val shuffleMode = playerState?.shuffleModeEnabled == true
     val currentMediaId = playerState?.currentMediaItem?.mediaId
     val context = LocalContext.current.applicationContext
-    val favoriteSongIds by context.favoriteSongIdsDatastore.data
-        .map { it.songIdsList }
-        .collectAsState(emptyList())
-    val isLiked = favoriteSongIds.contains(currentMediaId?.toLongOrNull())
+    val favoriteIdsFlow = remember(context) {
+        context.favoriteSongIdsDatastore.data
+            .map { it.songIdsList.toHashSet() }
+            .distinctUntilChanged()
+    }
+    val favoriteSongIds by favoriteIdsFlow.collectAsState(emptySet())
+    val isLiked = currentMediaId?.toLongOrNull()?.let { it in favoriteSongIds } == true
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val lyric by lyricViewModel.lyric.collectAsState()
@@ -266,7 +270,7 @@ fun Lyric(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .basicMarquee()
+                            .basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                             .then(modifier)
                     )
                     Text(
@@ -277,7 +281,7 @@ fun Lyric(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .basicMarquee()
+                            .basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -409,14 +413,14 @@ fun Lyric(
                             text = mediaMetadata.title.toString(),
                             maxLines = 1,
                             style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.basicMarquee()
+                            modifier = Modifier.basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                         )
                         Text(
                             text = mediaMetadata.artist.toString(),
                             maxLines = 1,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.basicMarquee()
+                            modifier = Modifier.basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                         )
                     }
                 }

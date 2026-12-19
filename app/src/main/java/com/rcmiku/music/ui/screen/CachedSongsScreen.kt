@@ -65,6 +65,7 @@ import com.rcmiku.music.utils.CachedSongStore
 import com.rcmiku.music.utils.rememberPreference
 import com.rcmiku.ncmapi.model.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -89,9 +90,12 @@ fun CachedSongsScreen(
     var openBottomSheet by rememberSaveable { mutableStateOf(false) }
     var selectSong by remember { mutableStateOf<Song?>(null) }
 
-    val favoriteIds by context.favoriteSongIdsDatastore.data
-        .map { it.songIdsList }
-        .collectAsState(emptyList())
+    val favoriteIdsFlow = remember(context) {
+        context.favoriteSongIdsDatastore.data
+            .map { it.songIdsList.toHashSet() }
+            .distinctUntilChanged()
+    }
+    val favoriteIds by favoriteIdsFlow.collectAsState(emptySet())
 
     LaunchedEffect(cacheVersion, storeVersion) {
         val (songs, space) = withContext(Dispatchers.IO) {
