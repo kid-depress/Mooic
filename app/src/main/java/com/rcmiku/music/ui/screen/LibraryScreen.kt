@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
@@ -27,42 +29,66 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
+import androidx.media3.common.util.UnstableApi
 import coil3.compose.AsyncImage
 import com.rcmiku.music.R
 import com.rcmiku.music.constants.ncmCookieKey
+import com.rcmiku.music.constants.offlineModeKey
+import com.rcmiku.music.playback.AudioCache
 import com.rcmiku.music.ui.components.TopBar
+import com.rcmiku.music.ui.icons.AudioLines
 import com.rcmiku.music.ui.icons.Favorite
 import com.rcmiku.music.ui.icons.Login
 import com.rcmiku.music.ui.icons.VipFill
 import com.rcmiku.music.ui.navigation.PlaylistNav
 import com.rcmiku.music.ui.navigation.Screen
+import com.rcmiku.music.utils.CachedSongStore
 import com.rcmiku.music.utils.CoverImageSize
 import com.rcmiku.music.utils.rememberPreference
 import com.rcmiku.music.utils.toCoverImageUrl
 import com.rcmiku.music.viewModel.LibraryScreenViewModel
 import com.rcmiku.ncmapi.model.Playlist
 import com.rcmiku.ncmapi.model.UserInfoBatch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun LibraryScreen(
     navController: NavHostController,
     libraryScreenViewModel: LibraryScreenViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val ncmCookie by rememberPreference(ncmCookieKey, "")
+    val offlineMode by rememberPreference(offlineModeKey, false)
+    val cacheVersion by AudioCache.cacheVersion.collectAsState()
+    val storeVersion by CachedSongStore.version.collectAsState()
+    var cachedSongCount by remember { mutableIntStateOf(0) }
     val userInfoBatchState by libraryScreenViewModel.userInfo.collectAsState()
     val favoriteSongState by libraryScreenViewModel.favoriteSong.collectAsState()
     val userPlaylists by libraryScreenViewModel.userPlaylists.collectAsState()
+
+    LaunchedEffect(cacheVersion, storeVersion) {
+        cachedSongCount = withContext(Dispatchers.IO) {
+            CachedSongStore.getCachedSongs(context.applicationContext).size
+        }
+    }
 
     LaunchedEffect(ncmCookie) {
         if (ncmCookie.isNotEmpty()) {
@@ -91,31 +117,44 @@ fun LibraryScreen(
                     .padding(padding),
                 contentAlignment = Alignment.Center
             ) {
-                Card(
-                    modifier = Modifier
-                        .padding(24.dp)
-                        .clickable { navController.navigate(Screen.Login.route) },
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    )
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    CachedSongsEntryCard(
+                        cachedCount = cachedSongCount,
+                        offlineMode = offlineMode,
+                        onClick = { navController.navigate(Screen.CachedSongs.route) }
+                    )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { navController.navigate(Screen.Login.route) },
+                        shape = MaterialTheme.shapes.extraLarge,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        )
                     ) {
-                        Image(
-                            imageVector = Login,
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.click_to_login),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Image(
+                                imageVector = Login,
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.click_to_login),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -137,6 +176,14 @@ fun LibraryScreen(
                 item {
                     LibraryUserCard(userInfo = it)
                 }
+            }
+
+            item {
+                CachedSongsEntryCard(
+                    cachedCount = cachedSongCount,
+                    offlineMode = offlineMode,
+                    onClick = { navController.navigate(Screen.CachedSongs.route) }
+                )
             }
 
             favoritePlaylist?.let { playlist ->
@@ -193,6 +240,63 @@ fun LibraryScreen(
                 Spacer(modifier = Modifier.navigationBarsPadding())
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun CachedSongsEntryCard(
+    cachedCount: Int,
+    offlineMode: Boolean,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.Icon(
+                    imageVector = AudioLines,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.cached_songs),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = buildString {
+                        append(stringResource(R.string.track_count, cachedCount))
+                        if (offlineMode) {
+                            append(" · ")
+                            append(stringResource(R.string.offline_mode))
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

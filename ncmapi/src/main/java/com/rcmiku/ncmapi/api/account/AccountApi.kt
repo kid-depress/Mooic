@@ -70,32 +70,32 @@ object AccountApi {
     suspend fun userPlaylistV1(
         userId: Long,
         trackIds: List<Long>
-    ): Result<UserPlaylistV1Response> {
-        val raw = apiGet<UserPlaylistRawResponse>(
+    ): Result<UserPlaylistV1Response> =
+        apiGet<UserPlaylistRawResponse>(
             "/user/playlist",
             mapOf("uid" to userId)
-        ).getOrThrow()
-        val playlistsV1 = raw.playlist.map { item ->
-            PlaylistV1(
-                id = item.id,
-                name = item.name,
-                coverImgUrl = item.coverImgUrl,
-                trackCount = item.trackCount,
-                containsTracks = item.trackIds.any { entry ->
-                    val id = when (entry) {
-                        is JsonObject -> (entry["id"] as? JsonPrimitive)?.longOrNull
-                        is JsonPrimitive -> entry.longOrNull
-                        else -> null
-                    }
-                    id in trackIds
-                },
-                playCount = item.playCount,
-                creator = item.creator,
-                description = item.description
-            )
+        ).map { raw ->
+            val playlistsV1 = raw.playlist.map { item ->
+                PlaylistV1(
+                    id = item.id,
+                    name = item.name,
+                    coverImgUrl = item.coverImgUrl,
+                    trackCount = item.trackCount,
+                    containsTracks = item.trackIds.any { entry ->
+                        val id = when (entry) {
+                            is JsonObject -> (entry["id"] as? JsonPrimitive)?.longOrNull
+                            is JsonPrimitive -> entry.longOrNull
+                            else -> null
+                        }
+                        id in trackIds
+                    },
+                    playCount = item.playCount,
+                    creator = item.creator,
+                    description = item.description
+                )
+            }
+            UserPlaylistV1Response(playlist = playlistsV1)
         }
-        return Result.success(UserPlaylistV1Response(playlist = playlistsV1))
-    }
 
     suspend fun playlistManipulate(
         playlistId: Long,

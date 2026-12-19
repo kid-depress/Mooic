@@ -15,6 +15,7 @@ import com.rcmiku.music.constants.MiniPlayerHeight
 import com.rcmiku.music.ui.screen.AlbumScreen
 import com.rcmiku.music.ui.screen.AlbumSublistScreen
 import com.rcmiku.music.ui.screen.ArtistScreen
+import com.rcmiku.music.ui.screen.CachedSongsScreen
 import com.rcmiku.music.ui.screen.CloudSongScreen
 import com.rcmiku.music.ui.screen.ExploreScreen
 import com.rcmiku.music.ui.screen.HomeScreen
@@ -64,6 +65,7 @@ fun NavGraph(
             composable(Screen.Settings.route) { SettingsScreen(navController = navController) }
             composable(Screen.Login.route) { LoginScreen(navController = navController) }
             composable(Screen.Search.route) { SearchScreen(navController = navController) }
+            composable(Screen.CachedSongs.route) { CachedSongsScreen(navController = navController) }
             composable<PlaylistNav> {
                 PlaylistScreen(
                     navController = navController,

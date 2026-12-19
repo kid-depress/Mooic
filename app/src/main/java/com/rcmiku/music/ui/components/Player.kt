@@ -7,10 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,7 +86,10 @@ import com.rcmiku.ncmapi.model.Artist
 import com.rcmiku.ncmapi.model.Song
 import com.rcmiku.ncmapi.model.SongAlbum
 import com.rcmiku.ncmapi.utils.json
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,20 +125,32 @@ fun Player(
     }
     val context = LocalContext.current.applicationContext
     val mediaId = playerState?.currentMediaItem?.mediaId
-    val songIds by context.favoriteSongIdsDatastore.data.map { it.songIdsList }
-        .collectAsState(emptyList())
+    val favoriteIdsFlow = remember(context) {
+        context.favoriteSongIdsDatastore.data
+            .map { it.songIdsList.toHashSet() }
+            .distinctUntilChanged()
+    }
+    val songIds by favoriteIdsFlow.collectAsState(emptySet())
+    val isLiked = mediaId?.toLongOrNull()?.let { it in songIds } == true
     var currentSong by remember { mutableStateOf<Song?>(null) }
     var openBottomSheet by rememberSaveable { mutableStateOf(false) }
     var openPlayerBottomSheet by rememberSaveable { mutableStateOf(false) }
     val shuffleMode = playerState?.shuffleModeEnabled == true
 
     LaunchedEffect(mediaId) {
-        playerState?.currentMediaItem?.mediaMetadata?.extras?.getString("song")?.let {
-            currentSong = json.decodeFromString<Song>(it)
+        val songJson = playerState?.currentMediaItem?.mediaMetadata?.extras?.getString("song")
+        currentSong = if (songJson != null) {
+            withContext(Dispatchers.Default) {
+                runCatching { json.decodeFromString<Song>(songJson) }.getOrNull()
+            }
+        } else {
+            null
         }
     }
 
-    val screenHeight = LocalConfiguration.current.screenHeightDp
+    val configuration = LocalConfiguration.current
+    val screenHeight = configuration.screenHeightDp
+    val isLandscape = configuration.screenWidthDp > configuration.screenHeightDp
 
     Surface(
         modifier = modifier
@@ -143,60 +160,16 @@ fun Player(
             .fillMaxSize(),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(
-            modifier = Modifier
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            verticalArrangement = if (screenHeight.dp < 700.dp) Arrangement.spacedBy(8.dp) else Arrangement.spacedBy(
-                24.dp
-            )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBackPressed) {
-                    Icon(
-                        imageVector = ChevronDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = 24.dp)
-                    .widthIn(max = 400.dp)
-                    .aspectRatio(1f)
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable { onClick() }
-            ) {
-                AsyncImage(
-                    model = mediaMetadata.artworkUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = imageModifier
-                        .clip(MaterialTheme.shapes.small)
-                        .fillMaxSize()
-                )
-            }
-
+        val controlsContent: @Composable (Modifier) -> Unit = { containerModifier ->
             Column(
-                modifier = Modifier
-                    .fillMaxWidth(),
+                modifier = containerModifier,
                 verticalArrangement = if (screenHeight.dp < 700.dp) Arrangement.spacedBy(0.dp) else Arrangement.spacedBy(
                     24.dp
                 )
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = if (isLandscape) 8.dp else 24.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -211,7 +184,7 @@ fun Player(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
-                                        .basicMarquee()
+                                        .basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                                         .clickable { openBottomSheet = true }
                                 )
                             }
@@ -222,7 +195,7 @@ fun Player(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier
-                                        .basicMarquee()
+                                        .basicMarquee(iterations = if (isPlaying) Int.MAX_VALUE else 0)
                                         .clickable { openBottomSheet = true }
                                 )
                             }
@@ -236,7 +209,7 @@ fun Player(
                             }
                         ) {
                             Icon(
-                                if (songIds.contains(mediaId?.toLong())) FavoriteFill else Favorite,
+                                if (isLiked) FavoriteFill else Favorite,
                                 contentDescription = null
                             )
                         }
@@ -245,13 +218,15 @@ fun Player(
                         }
                     }
 
-                    if (screenHeight.dp > 700.dp)
+                    if (screenHeight.dp > 700.dp && !isLandscape)
                         Spacer(Modifier.height(24.dp))
 
                     val interactionSource = remember { MutableInteractionSource() }
+                    val safeDuration = if (duration == C.TIME_UNSET || duration <= 0L) 0f else duration.toFloat()
+                    val safeValue = (sliderPosition ?: position).toFloat().coerceIn(0f, safeDuration)
                     Slider(
-                        value = (sliderPosition ?: position).toFloat(),
-                        valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
+                        value = safeValue,
+                        valueRange = 0f..maxOf(safeDuration, 1f),
                         onValueChange = { sliderPosition = it.toLong() },
                         onValueChangeFinished = {
                             sliderPosition?.let {
@@ -292,16 +267,18 @@ fun Player(
                     }
                 }
 
-                if (screenHeight.dp > 700.dp)
+                if (screenHeight.dp > 700.dp && !isLandscape)
                     Spacer(Modifier.height(24.dp))
 
-                val buttonSize = Modifier.size(48.dp)
+                val buttonSize = Modifier.size(if (isLandscape && screenHeight < 500) 40.dp else 48.dp)
+                val playButtonSize = if (isLandscape && screenHeight < 500) 56.dp else 72.dp
+                val playIconSize = if (isLandscape && screenHeight < 500) 36.dp else 48.dp
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceAround,
                     modifier = Modifier
-                        .padding(horizontal = 24.dp)
+                        .padding(horizontal = if (isLandscape) 8.dp else 24.dp)
                         .fillMaxWidth()
                 ) {
                     FilledTonalIconButton(
@@ -330,12 +307,12 @@ fun Player(
                         )
                     }
                     FilledTonalIconButton(
-                        modifier = Modifier.size(72.dp),
+                        modifier = Modifier.size(playButtonSize),
                         onClick = { if (!isPlaying) mediaController?.play() else mediaController?.pause() }
                     ) {
                         Icon(
                             if (isPlaying) PauseFill else Icons.Filled.PlayArrow,
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(playIconSize),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -370,6 +347,115 @@ fun Player(
                         )
                     }
                 }
+            }
+        }
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BoxWithConstraints(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(12.dp)
+                ) {
+                    val coverSize = minOf(maxWidth, maxHeight, 420.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(coverSize)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { onClick() }
+                    ) {
+                        AsyncImage(
+                            model = mediaMetadata.artworkUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = imageModifier
+                                .clip(MaterialTheme.shapes.small)
+                                .fillMaxSize()
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(horizontal = 8.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Start,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onBackPressed) {
+                            Icon(
+                                imageVector = ChevronDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    controlsContent(Modifier.fillMaxWidth())
+
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+                verticalArrangement = if (screenHeight.dp < 700.dp) Arrangement.spacedBy(8.dp) else Arrangement.spacedBy(
+                    24.dp
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBackPressed) {
+                        Icon(
+                            imageVector = ChevronDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 400.dp)
+                        .aspectRatio(1f)
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { onClick() }
+                ) {
+                    AsyncImage(
+                        model = mediaMetadata.artworkUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = imageModifier
+                            .clip(MaterialTheme.shapes.small)
+                            .fillMaxSize()
+                    )
+                }
+
+                controlsContent(Modifier.fillMaxWidth())
             }
         }
 

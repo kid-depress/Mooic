@@ -98,4 +98,13 @@
     <string name="cache_summary">音频缓存：已用 %1$s · 上限 %2$s</string>
     <string name="clear_cache">清除缓存</string>
     <string name="done">完成</string>
+    <string name="offline_mode">脱机模式</string>
+    <string name="offline_mode_subtitle">仅播放本地已缓存歌曲，跳过网络请求</string>
+    <string name="cached_songs">已缓存歌曲</string>
+    <string name="cached_songs_subtitle">共 %1$d 首 · 占用 %2$s</string>
+    <string name="no_cached_songs">暂无已缓存歌曲</string>
+    <string name="no_cached_songs_hint">在线播放过的完整歌曲会自动保存在本地缓存中</string>
+    <string name="play_all">播放全部</string>
+    <string name="ui_scale">界面缩放 (DPI)</string>
+    <string name="ui_scale_summary">当前缩放：%.2fx</string>
 </resources>

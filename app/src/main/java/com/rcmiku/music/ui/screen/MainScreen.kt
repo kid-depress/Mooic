@@ -115,9 +115,7 @@ fun MainScreen() {
                     showNavigationBar, enter = expandVertically(),
                     exit = shrinkVertically()
                 ) {
-                    NavigationBar(
-                        modifier = Modifier.height(BottomNavigationHeight)
-                    ) {
+                    NavigationBar {
                         tabs.forEach { item ->
                             NavigationBarItem(
                                 icon = {

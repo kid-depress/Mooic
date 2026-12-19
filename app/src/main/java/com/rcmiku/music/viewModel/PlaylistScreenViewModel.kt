@@ -4,19 +4,26 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rcmiku.music.constants.offlineModeKey
 import com.rcmiku.music.data.favoriteSongIdsDatastore
+import com.rcmiku.music.utils.dataStore
+import com.rcmiku.music.utils.get
 import com.rcmiku.ncmapi.api.account.AccountApi
 import com.rcmiku.ncmapi.api.playlist.PlaylistApi
 import com.rcmiku.ncmapi.model.PlaylistDetailResponse
 import com.rcmiku.ncmapi.model.PlaylistInfoResponse
+import com.rcmiku.ncmapi.utils.json
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 @HiltViewModel
@@ -40,29 +47,69 @@ class PlaylistScreenViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            playlistId?.let { id ->
+                loadCachedPlaylistDetail(id)?.let { cached ->
+                    _playlistDetail.value = cached
+                }
+            }
+
+            if (context.dataStore.get(offlineModeKey, false)) {
+                return@launch
+            }
+
             if (noCache)
                 fetchWithObserver()
             else
                 playlistId?.let {
                     limit?.let {
-                        _playlistDetail.value = PlaylistApi.playlistDetail(
+                        PlaylistApi.playlistDetail(
                             id = playlistId,
                             limit = limit,
-                        ).getOrNull()
+                        ).getOrNull()?.let { detail ->
+                            _playlistDetail.value = detail
+                            saveCachedPlaylistDetail(playlistId, detail)
+                        }
                     }
                     fetchPlaylistInfo()
                 }
         }
     }
 
+    private fun playlistCacheFile(id: Long): File {
+        val dir = context.filesDir.resolve("offline/playlists")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "$id.json")
+    }
+
+    private suspend fun loadCachedPlaylistDetail(id: Long): PlaylistDetailResponse? =
+        withContext(Dispatchers.IO) {
+            val file = playlistCacheFile(id)
+            if (!file.exists()) return@withContext null
+            runCatching {
+                json.decodeFromString<PlaylistDetailResponse>(file.readText())
+            }.getOrNull()
+        }
+
+    private suspend fun saveCachedPlaylistDetail(id: Long, detail: PlaylistDetailResponse) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                playlistCacheFile(id).writeText(json.encodeToString(detail))
+            }
+        }
+    }
+
     private fun fetchWithObserver() {
         viewModelScope.launch {
             context.favoriteSongIdsDatastore.data.distinctUntilChanged().collectLatest {
+                if (context.dataStore.get(offlineModeKey, false)) return@collectLatest
                 playlistId?.let {
                     AccountApi.favoriteSongLikeChange().onSuccess {
-                        _playlistDetail.value = PlaylistApi.playlistV6Detail(
+                        PlaylistApi.playlistV6Detail(
                             id = playlistId,
-                        ).getOrNull()
+                        ).getOrNull()?.let { detail ->
+                            _playlistDetail.value = detail
+                            saveCachedPlaylistDetail(playlistId, detail)
+                        }
                     }
                 }
             }
@@ -86,5 +133,4 @@ class PlaylistScreenViewModel @Inject constructor(
             }
         }
     }
-
 }
